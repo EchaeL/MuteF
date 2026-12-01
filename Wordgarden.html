@@ -7,7 +7,7 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f7f7fb;color:#252535}
-button,input{font:inherit}
+button,input,textarea{font:inherit}
 button{cursor:pointer;border:0}
 .app{max-width:980px;margin:0 auto;padding:28px 20px 60px}
 header{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}
@@ -24,6 +24,14 @@ h1,h2,h3,p{margin-top:0}
 input{width:100%;padding:13px 14px;border:1px solid #dcdbe6;border-radius:11px;outline:none;background:#fff}
 input:focus{border-color:#7568e8;box-shadow:0 0 0 3px rgba(117,104,232,.12)}
 input[type="checkbox"]:focus{box-shadow:none}
+textarea{width:100%;min-height:140px;padding:13px 14px;border:1px solid #dcdbe6;border-radius:11px;outline:none;background:#fff;resize:vertical;line-height:1.6}
+textarea:focus{border-color:#7568e8;box-shadow:0 0 0 3px rgba(117,104,232,.12)}
+.mode-tabs{display:flex;gap:6px;background:#f2f1f7;padding:4px;border-radius:12px;margin-bottom:14px}
+.mode-tabs button{flex:1;padding:9px 12px;border-radius:9px;background:transparent;color:#666;font-weight:700}
+.mode-tabs button.active{background:#fff;color:#7568e8;box-shadow:0 2px 6px rgba(40,35,80,.08)}
+.bulk-hint{font-size:13px;color:#888;margin:8px 0 0;line-height:1.6}
+.bulk-preview{font-size:14px;margin-top:8px;color:#5c50bd;font-weight:600}
+.bulk-preview.warn{color:#d84b4b}
 label{font-weight:700;font-size:14px;display:block;margin-bottom:8px}
 .row{display:flex;gap:10px;align-items:center}
 .row>*{flex:1}
@@ -96,7 +104,7 @@ label{font-weight:700;font-size:14px;display:block;margin-bottom:8px}
 
 <section id="create" class="view hidden">
   <div class="toolbar">
-    <div><h1>새 단어장 만들기</h1><p class="muted">단어와 뜻을 하나씩 등록하세요.</p></div>
+    <div><h1>새 단어장 만들기</h1><p class="muted">단어와 뜻을 하나씩, 또는 여러 개를 한 번에 등록하세요.</p></div>
     <button class="btn" id="cancelCreate">취소</button>
   </div>
   <div class="card">
@@ -105,12 +113,25 @@ label{font-weight:700;font-size:14px;display:block;margin-bottom:8px}
         <label>단어장 이름</label>
         <input id="bookName" placeholder="예: 수능 필수 영단어">
       </div>
+      <div>
+      <div class="mode-tabs">
+        <button type="button" class="active" id="modeSingle">하나씩 등록</button>
+        <button type="button" id="modeBulk">여러 개 한 번에</button>
+      </div>
       <div id="wordForm">
         <div class="row">
           <div><label>영단어</label><input id="wordInput" placeholder="abandon" autocomplete="off" autocapitalize="none" spellcheck="false" lang="en" inputmode="latin"></div>
           <div><label>뜻</label><input id="meaningInput" placeholder="버리다, 포기하다" autocomplete="off" lang="ko" inputmode="text"></div>
         </div>
         <button class="btn primary" id="addWordBtn" style="margin-top:14px;width:100%">다음 단어 등록</button>
+      </div>
+      <div id="bulkForm" class="hidden">
+        <label>단어와 뜻 붙여넣기</label>
+        <textarea id="bulkInput" placeholder="abandon 버리다, 포기하다 apple 사과&#10;give up 포기하다&#10;look after ~을 돌보다" autocomplete="off" spellcheck="false"></textarea>
+        <p class="bulk-hint">「영단어 뜻」을 띄어쓰기나 엔터로 이어서 입력하세요. 영어로 된 부분은 단어, 한글로 된 부분은 뜻으로 자동으로 나눠요.<br>여러 단어로 된 숙어(give up)나 여러 개의 뜻(버리다, 포기하다)도 그대로 입력하면 돼요.</p>
+        <div id="bulkPreview" class="bulk-preview"></div>
+        <button class="btn primary" id="addBulkBtn" style="margin-top:14px;width:100%">한꺼번에 등록</button>
+      </div>
       </div>
     </div>
     <div class="added-words">
@@ -245,7 +266,7 @@ function removeDraft(i){draft.splice(i,1);renderDraft()}
 function startCreate(){
   addingToBook=false; draft=[];
   $('bookName').value=''; $('bookName').readOnly=false;
-  $('wordInput').value=''; $('meaningInput').value='';
+  $('wordInput').value=''; $('meaningInput').value=''; resetBulk();
   $('finishBookBtn').textContent='단어장 만들기';
   renderDraft(); show('create'); $('bookName').focus();
 }
@@ -253,9 +274,9 @@ function startAddToBook(){
   if(!currentBook)return;
   addingToBook=true; draft=[];
   $('bookName').value=currentBook.name; $('bookName').readOnly=true;
-  $('wordInput').value=''; $('meaningInput').value='';
+  $('wordInput').value=''; $('meaningInput').value=''; resetBulk();
   $('finishBookBtn').textContent='단어 추가 완료';
-  renderDraft(); show('create'); $('wordInput').focus();
+  renderDraft(); show('create'); (bulkMode?$('bulkInput'):$('wordInput')).focus();
 }
 $('bookName').addEventListener('input',renderDraft);
 $('newBookBtn').onclick=startCreate;
@@ -274,6 +295,81 @@ $('wordInput').addEventListener('keydown',e=>{
 $('meaningInput').addEventListener('keydown',e=>{
   if(e.key==='Enter'){e.preventDefault(); addWord();}
 });
+// ===== 여러 단어 한 번에 등록 =====
+// 공백/줄바꿈으로 나눈 조각을 영어(단어)·한글 등(뜻)으로 분류하고,
+// 연속된 같은 종류끼리 묶어서 「영어 묶음 → 뜻 묶음」 순서로 짝을 지어요.
+let bulkMode=false;
+function tokenKind(t){
+  const hasLatin=/[A-Za-z]/.test(t);
+  const hasOther=/[^\x00-\x7F]/.test(t); // 한글, 한자 등
+  if(hasLatin&&!hasOther)return 'en';
+  if(hasOther)return 'ko';
+  return 'neutral'; // 숫자, ~, -, 쉼표 같은 기호만 있는 조각
+}
+function parseBulk(text){
+  const tokens=text.split(/\s+/).filter(Boolean);
+  const groups=[];
+  tokens.forEach(t=>{
+    let kind=tokenKind(t);
+    const last=groups[groups.length-1];
+    if(kind==='neutral'){
+      // 맨 앞의 번호(1. 2) 등)는 무시, 그 밖의 기호는 다음/이전 조각에 붙임
+      if(/^\d+[.)]?$/.test(t))return;
+      if(!last){groups.push({kind:'ko',parts:[t],lead:true});return;}
+      last.parts.push(t);return;
+    }
+    if(last&&last.kind===kind){last.parts.push(t);return;}
+    // "~을 돌보다" 처럼 뜻 앞에 붙은 기호 조각을 뜻 묶음으로 넘겨줌
+    if(kind==='ko'&&last&&last.kind==='en'){
+      const moved=[];
+      while(last.parts.length>1&&tokenKind(last.parts[last.parts.length-1])==='neutral')moved.unshift(last.parts.pop());
+      groups.push({kind,parts:[...moved,t]});return;
+    }
+    groups.push({kind,parts:[t]});
+  });
+  const pairs=[], leftovers=[];
+  for(let i=0;i<groups.length;i++){
+    const g=groups[i], next=groups[i+1];
+    if(g.kind==='en'&&next&&next.kind==='ko'){
+      pairs.push({word:g.parts.join(' '),meaning:next.parts.join(' ')});i++;
+    }else{
+      leftovers.push(g.parts.join(' '));
+    }
+  }
+  return {pairs,leftovers};
+}
+function renderBulkPreview(){
+  const text=$('bulkInput').value, box=$('bulkPreview');
+  if(!text.trim()){box.textContent='';box.classList.remove('warn');$('addBulkBtn').textContent='한꺼번에 등록';return;}
+  const {pairs,leftovers}=parseBulk(text);
+  box.classList.toggle('warn',!!leftovers.length);
+  box.textContent=`인식된 단어 ${pairs.length}개`+(leftovers.length?` · 짝이 맞지 않는 부분: ${leftovers.join(' / ')}`:'');
+  $('addBulkBtn').textContent=pairs.length?`${pairs.length}개 한꺼번에 등록`:'한꺼번에 등록';
+}
+function addBulk(){
+  const {pairs,leftovers}=parseBulk($('bulkInput').value);
+  if(!pairs.length){alert('등록할 단어가 없어요!\n「영단어 뜻」 형식으로 입력해주세요. (예: apple 사과)');return;}
+  draft.push(...pairs);
+  // 짝이 맞지 않은 부분만 입력창에 남겨서 고칠 수 있게 함
+  $('bulkInput').value=leftovers.join('\n');
+  renderBulkPreview();renderDraft();$('bulkInput').focus();
+  if(leftovers.length)alert(`${pairs.length}개를 등록했어요.\n짝이 맞지 않는 부분은 입력창에 남겨두었어요. 확인해주세요!`);
+}
+function setBulkMode(on){
+  bulkMode=on;
+  $('modeSingle').classList.toggle('active',!on);
+  $('modeBulk').classList.toggle('active',on);
+  $('wordForm').classList.toggle('hidden',on);
+  $('bulkForm').classList.toggle('hidden',!on);
+  (on?$('bulkInput'):$('wordInput')).focus();
+}
+function resetBulk(){$('bulkInput').value='';renderBulkPreview();}
+$('modeSingle').onclick=()=>setBulkMode(false);
+$('modeBulk').onclick=()=>setBulkMode(true);
+$('bulkInput').addEventListener('input',renderBulkPreview);
+$('bulkInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();addBulk();}});
+$('addBulkBtn').onclick=addBulk;
+
 $('finishBookBtn').onclick=()=>{
   if(!draft.length){
     if(addingToBook){ addingToBook=false; $('bookName').readOnly=false; renderBook(); show('book'); }
